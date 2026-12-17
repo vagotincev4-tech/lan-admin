@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LAN Admin">
+<meta name="theme-color" content="#17181C">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" type="image/png" href="icon.png">
+<title>LAN Admin — панель администратора (сайт)</title>
+<style>
+:root{
+  --bg:#17181C; --card:#22242A; --card2:#2A2C33; --line:#33363E;
+  --text:#F5F6F7; --muted:#9AA0A9; --accent:#3B82F6; --accent-d:#2563EB;
+  --green:#16A34A; --red:#DC2626; --amber:#D97706; --safe-t:env(safe-area-inset-top,0px);
+  --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);
+  margin:0;padding:calc(10px + var(--safe-t)) 14px calc(16px + var(--safe-b));font-size:15px}
+.wrap{max-width:720px;margin:0 auto}
+.hidden{display:none!important}
+.head{display:flex;align-items:center;gap:10px;padding:6px 0 14px}
+@media (max-width:480px){
+  .head{flex-wrap:wrap}
+  .head .ttl{min-width:150px}
+  .head .btn{padding:9px 11px;font-size:13px}
+  #srvBtn{margin-left:auto}
+}
+.logo{width:38px;height:38px;border-radius:10px;background:var(--accent);display:flex;align-items:center;justify-content:center;
+  font-weight:800;color:#fff;font-size:18px;flex:none}
+.ttl{flex:1;min-width:0}
+.ttl b{font-size:17px;display:block}
+.ttl span{color:var(--muted);font-size:12px;display:block;margin-top:2px;word-break:break-all}
+.btn{border:0;border-radius:10px;background:var(--card2);color:var(--text);padding:10px 14px;font-size:14px;
+  font-weight:600;cursor:pointer}
+.btn:active{filter:brightness(1.25)}
+.btn.acc{background:var(--accent);color:#fff}
+.btn.red{background:var(--red);color:#fff}
+.btn.wide{width:100%;padding:13px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin:0 0 12px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.sc{background:var(--card);border-radius:14px;padding:12px 14px;text-align:center}
+.sc b{font-size:24px;display:block}
+.sc span{color:var(--muted);font-size:11.5px;display:block;margin-top:3px}
+h2{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:16px 2px 8px}
+.cl{display:flex;gap:12px;align-items:flex-start}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--muted);margin-top:6px;flex:none}
+.dot.on{background:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.18)}
+.dot.off{background:#4B4E57}
+.cl .inf{flex:1;min-width:0}
+.cl .nm{font-weight:700;font-size:15.5px}
+.cl .sub{color:var(--muted);font-size:12.5px;margin-top:3px;line-height:1.45}
+.cl .st{font-size:12px;font-weight:700;margin-top:4px;display:inline-block}
+.cl .st.on{color:var(--green)}.cl .st.off{color:var(--muted)}
+.chev{color:var(--muted);font-size:13px;align-self:center;transition:transform .2s}
+.open .chev{transform:rotate(90deg)}
+.acts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.acts .btn{padding:10px 4px;font-size:12.5px;border-radius:9px;background:var(--card2)}
+.acts .btn.danger{background:#7F1D1D;color:#FEE2E2}
+.cmd{border-top:1px solid var(--line);padding:10px 2px 2px}
+.cmd:first-child{border-top:0}
+.cmd .row1{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.cmd .tm{color:var(--muted);font-size:11.5px}
+.chip{font-size:11px;font-weight:700;border-radius:99px;padding:2.5px 9px}
+.chip.ok{background:rgba(22,163,74,.15);color:#4ADE80}
+.chip.err{background:rgba(220,38,38,.15);color:#F87171}
+.chip.wait{background:rgba(217,119,6,.15);color:#FBBF24}
+.cmd details{margin-top:6px}
+.cmd summary{color:var(--accent);font-size:12.5px;cursor:pointer;list-style:none}
+.cmd summary::-webkit-details-marker{display:none}
+.cmd pre{white-space:pre-wrap;word-break:break-word;background:var(--card2);border-radius:10px;padding:10px;
+  font:12px/1.5 ui-monospace,Menlo,monospace;color:#D7DAE0;max-height:260px;overflow:auto;margin:8px 0 2px}
+.ev{display:flex;gap:8px;padding:7px 2px;border-top:1px solid var(--line);font-size:12.5px}
+.ev:first-child{border-top:0}
+.ev .tm{color:var(--muted);flex:none;font-size:11.5px;margin-top:1px}
+.ev .lv{font-weight:700;flex:none}
+.ev .lv.WARN{color:var(--amber)}.ev .lv.ERROR{color:#F87171}.ev .lv.INFO{color:var(--muted)}
+.ev .ms{flex:1;color:#C9CDD4}
+.mut{color:var(--muted);font-size:12.5px}
+/* вход */
+.login{max-width:340px;margin:10vh auto 0}
+.login .card{padding:22px}
+.login h1{font-size:19px;margin:0 0 4px}
+.login p{color:var(--muted);font-size:13px;margin:0 0 16px}
+.fld{margin-bottom:12px}
+.fld label{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}
+.fld input{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:10px;color:var(--text);
+  padding:12px 13px;font-size:16px;outline:none}
+.fld input:focus{border-color:var(--accent)}
+.err{color:#F87171;font-size:13px;margin:2px 0 10px;line-height:1.5}
+.hint{color:var(--muted);font-size:12px;text-align:center;margin-top:12px;line-height:1.5}
+#toasts{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + var(--safe-b));z-index:9;
+  display:flex;flex-direction:column;gap:8px;width:min(92vw,420px)}
+.toast{background:#312E81;color:#E0E7FF;border-radius:12px;padding:11px 14px;font-size:13.5px;
+  box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.toast.err{background:#7F1D1D;color:#FEE2E2}
+</style>
+</head>
+<body>
+<div id="loginView" class="login">
+  <div class="head" style="justify-content:center;padding-bottom:16px">
+    <div class="logo">A</div>
+  </div>
+  <div class="card">
+    <h1>LAN Admin</h1>
+    <p>Панель администратора (сайт)</p>
+    <div class="fld"><label>Адрес сервера (компьютера с программой)</label>
+      <input id="lgServer" autocapitalize="none" autocorrect="off" spellcheck="false"
+             inputmode="url" placeholder="http://192.168.0.10:51338"></div>
+    <div class="fld"><label>Логин</label><input id="lgLogin" autocapitalize="none" autocomplete="username" value="admin"></div>
+    <div class="fld"><label>Пароль</label><input id="lgPass" type="password" autocomplete="current-password"></div>
+    <div class="err" id="lgErr"></div>
+    <button class="btn acc wide" id="lgBtn">Войти</button>
+    <div class="hint">Адрес сервера показан в окне программы<br>(строка статуса: «панель: http://…»)<br>Телефон и сервер — в одной Wi-Fi сети.</div>
+  </div>
+</div>
+
+<div id="panelView" class="wrap hidden">
+  <div class="head">
+    <div class="logo">A</div>
+    <div class="ttl"><b>LAN Admin</b><span id="meLine">панель администратора</span></div>
+    <button class="btn" id="srvBtn" title="Сменить адрес сервера">Сервер</button>
+    <button class="btn" id="refreshBtn">Обновить</button>
+    <button class="btn" id="logoutBtn">Выйти</button>
+  </div>
+
+  <div class="cards">
+    <div class="sc"><b id="stOnline">—</b><span>в сети</span></div>
+    <div class="sc"><b id="stTotal">—</b><span>всего в базе</span></div>
+    <div class="sc"><b id="stInterval">—</b><span>опрос, сек</span></div>
+  </div>
+
+  <div style="display:flex;gap:10px;margin-bottom:6px">
+    <button class="btn acc" style="flex:1" id="pollAllBtn">Опросить всех</button>
+  </div>
+
+  <h2>Компьютеры-клиенты</h2>
+  <div id="clientList"></div>
+
+  <h2>Команды и результаты</h2>
+  <div class="card" id="cmdList"><div class="mut">Пока пусто — выполните команду или дождитесь автоопроса.</div></div>
+
+  <h2>События</h2>
+  <div class="card" id="evList"><div class="mut">Журнал событий пуст.</div></div>
+</div>
+
+<div id="toasts"></div>
+
+<script>
+/* ===== адрес сервера и сессия ===== */
+var BASE = localStorage.getItem('la_server') || '';
+var TOKEN = localStorage.getItem('la_token') || '';
+var ME = null;
+var TIMER = null;
+var currentClients = [];
+var openIdx = -1;   /* какая карточка клиента раскрыта (переживает автообновление) */
+
+function $(id){ return document.getElementById(id); }
+
+function toast(msg, isErr){
+  var t = document.createElement('div');
+  t.className = 'toast' + (isErr ? ' err' : '');
+  t.textContent = msg;
+  $('toasts').appendChild(t);
+  setTimeout(function(){ t.remove(); }, 4200);
+}
+
+function normServer(s){
+  s = (s || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  s = s.replace(/\/+$/, '');
+  return s;
+}
+
+/* если сайт открыли с самого сервера — адрес известен сразу:
+   пробуем /api/me; 403/200 = это сервер LAN Admin, 404 = чужой сайт (GitHub) */
+if (!BASE && location.protocol === 'http:') {
+  fetch(location.origin + '/api/me').then(function(r){
+    if (r.status === 403 || r.status === 200) {
+      BASE = location.origin;
+      localStorage.setItem('la_server', BASE);
+      boot();
+    }
+  }).catch(function(){});
+}
+
+function mixedContentWarn(){
+  return location.protocol === 'https:' && BASE.indexOf('http://') === 0;
+}
+
+function showLogin(errMsg){
+  clearInterval(TIMER); TIMER = null;
+  $('panelView').classList.add('hidden');
+  $('loginView').classList.remove('hidden');
+  $('lgServer').value = BASE || '';
+  if (errMsg) $('lgErr').textContent = errMsg;
+}
+
+function showPanel(){
+  $('loginView').classList.add('hidden');
+  $('panelView').classList.remove('hidden');
+  if (!TIMER) TIMER = setInterval(function(){ if (!document.hidden) refresh(); }, 5000);
+}
+
+function api(path, opts){
+  opts = opts || {};
+  opts.headers = Object.assign({'X-Auth-Token': TOKEN, 'Content-Type': 'application/json'}, opts.headers || {});
+  return fetch(BASE + path, opts).then(function(res){
+    if (res.status === 403) { showLogin('Сессия истекла — войдите снова.'); throw new Error('Требуется вход'); }
+    return res.json();
+  });
+}
+
+function doLogin(){
+  var srv = normServer($('lgServer').value);
+  var login = $('lgLogin').value.trim();
+  var pass = $('lgPass').value;
+  $('lgErr').textContent = '';
+  if (!srv) { $('lgErr').textContent = 'Введите адрес сервера, например http://192.168.0.10:51338'; return; }
+  if (!login || !pass) { $('lgErr').textContent = 'Введите логин и пароль.'; return; }
+  if (mixedContentWarn()) {
+    $('lgErr').textContent = 'Safari блокирует запросы с https-страницы на сервер http://. Откройте сайт по ссылке http:// (без «s») или в настройках репозитория GitHub Pages выключите Enforce HTTPS.';
+    return;
+  }
+  $('lgBtn').disabled = true;
+  fetch(srv + '/api/login', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({login: login, password: pass})
+  }).then(function(r){ return r.json(); }).then(function(j){
+    $('lgBtn').disabled = false;
+    if (!j.ok) { $('lgErr').textContent = j.error || 'Ошибка входа'; return; }
+    BASE = srv; localStorage.setItem('la_server', BASE);
+    TOKEN = j.token; localStorage.setItem('la_token', TOKEN);
+    ME = j.login;
+    $('meLine').textContent = 'администратор: ' + ME + ' · ' + BASE;
+    showPanel(); refresh();
+  }).catch(function(e){
+    $('lgBtn').disabled = false;
+    $('lgErr').textContent = 'Сервер недоступен по адресу ' + srv +
+      '. Проверьте: программа запущена, телефон и компьютер в одной Wi-Fi сети, порт 51338 не закрыт брандмауэром.';
+  });
+}
+
+function logout(){
+  api('/api/logout', {method: 'POST'}).catch(function(){});
+  TOKEN = ''; localStorage.removeItem('la_token');
+  showLogin();
+}
+
+function changeServer(){
+  var s = prompt('Новый адрес сервера (http://IP:51338):', BASE);
+  if (!s) return;
+  s = normServer(s);
+  if (!s) return;
+  BASE = s; localStorage.setItem('la_server', BASE);
+  TOKEN = ''; localStorage.removeItem('la_token');
+  showLogin('Адрес сервера изменён — войдите снова.');
+}
+
+function esc(s){
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function refresh(){
+  api('/api/status').then(function(j){
+    if (!j || !j.ok) return;
+    renderStatus(j);
+  }).catch(function(){});
+  api('/api/commands').then(renderCommands).catch(function(){});
+}
+
+function renderStatus(j){
+  $('stOnline').textContent = j.summary.online;
+  $('stTotal').textContent = j.summary.total;
+  $('stInterval').textContent = j.summary.interval;
+  var host = $('clientList');
+  var html = '';
+  var list = j.clients || [];
+  currentClients = list;
+  if (!list.length) html = '<div class="card mut">Пока нет ни одного клиента. Подключите компьютеры-агенты или включите демо-клиентов в консоли программы.</div>';
+  for (var i = 0; i < list.length; i++){
+    var c = list[i];
+    var on = c.status === 'online';
+    html += '<div class="card cl-wrap' + (i === openIdx ? ' open' : '') + '" id="cli' + i + '">' +
+      '<div class="cl" onclick="toggleCli(' + i + ')">' +
+      '<div class="dot ' + (on ? 'on' : 'off') + '"></div>' +
+      '<div class="inf"><div class="nm">' + esc(c.hostname) + '</div>' +
+      '<div class="sub">' + esc(c.username || '?') + ' &middot; ' + esc(c.ip || 'н/д') +
+      '<br>' + esc(c.os || '') + '</div>' +
+      '<span class="st ' + (on ? 'on' : 'off') + '">' + (on ? 'в сети' : 'не в сети') +
+      ' &middot; контакт: ' + esc(c.last_seen || '') + '</span></div>' +
+      '<div class="chev">&#9656;</div></div>' +
+      '<div class="acts' + (i === openIdx ? '' : ' hidden') + '" id="acts' + i + '">' +
+      '<button class="btn" onclick="act(' + i + ',\'sysinfo\')">Опросить</button>' +
+      '<button class="btn" onclick="act(' + i + ',\'processes\')">Процессы</button>' +
+      '<button class="btn" onclick="actExec(' + i + ')">Команда</button>' +
+      '<button class="btn" onclick="actMsg(' + i + ')">Сообщение</button>' +
+      '<button class="btn" onclick="act(' + i + ',\'screenshot\')">Скриншот</button>' +
+      '<button class="btn danger" onclick="actDanger(' + i + ',\'lock\',\'Заблокировать экран?\')">Блокировка</button>' +
+      '<button class="btn danger" onclick="actDanger(' + i + ',\'reboot\',\'Перезагрузить компьютер?\')">Перезагрузка</button>' +
+      '<button class="btn danger" onclick="actDanger(' + i + ',\'shutdown\',\'Выключить компьютер?\')">Выключение</button>' +
+      '</div></div>';
+  }
+  host.innerHTML = html;
+  var evs = j.events || [];
+  var eh = '';
+  for (var k = 0; k < evs.length; k++){
+    var e = evs[k];
+    eh += '<div class="ev"><span class="tm">' + esc((e.ts || '').split(' ')[1] || e.ts) + '</span>' +
+      '<span class="lv ' + esc(e.level) + '">' + esc(e.level) + '</span>' +
+      '<span class="ms">' + esc(e.message) + '</span></div>';
+  }
+  $('evList').innerHTML = eh || '<div class="mut">Журнал событий пуст.</div>';
+}
+
+function toggleCli(i){
+  openIdx = (openIdx === i ? -1 : i);
+  for (var k = 0; k < currentClients.length; k++){
+    var a = $('acts' + k);
+    if (a) a.classList.toggle('hidden', k !== openIdx);
+    var card = $('cli' + k);
+    if (card) card.classList.toggle('open', k === openIdx);
+  }
+}
+
+function findHost(i){
+  return (currentClients[i] || {}).hostname;
+}
+
+function act(i, action){
+  var host = findHost(i);
+  if (!host) return;
+  sendCmd(host, action, {});
+}
+
+function actExec(i){
+  var host = findHost(i);
+  if (!host) return;
+  var cmd = prompt('Команда для «' + host + '» (например: hostname):');
+  if (!cmd || !cmd.trim()) return;
+  sendCmd(host, 'exec', {command: cmd.trim()});
+}
+
+function actMsg(i){
+  var host = findHost(i);
+  if (!host) return;
+  var text = prompt('Текст сообщения на экран «' + host + '»:');
+  if (!text || !text.trim()) return;
+  sendCmd(host, 'message', {title: 'Сообщение от администратора', text: text.trim()});
+}
+
+function actDanger(i, action, question){
+  var host = findHost(i);
+  if (!host) return;
+  if (!confirm(question + '\nКомпьютер: ' + host)) return;
+  sendCmd(host, action, {confirm: true});
+}
+
+function sendCmd(host, action, args){
+  toast('Отправка «' + action + '» на ' + host + '...');
+  return api('/api/command', {method: 'POST', body: JSON.stringify({hostname: host, action: action, args: args})})
+    .then(function(j){
+      if (j.ok) toast('Команда «' + action + '» отправлена — результат появится в журнале через несколько секунд');
+      else toast(j.error || 'Ошибка отправки', true);
+      setTimeout(refresh, 1200);
+    })
+    .catch(function(e){ toast('Ошибка: ' + e, true); });
+}
+
+function renderCommands(j){
+  if (!j || !j.ok) return;
+  var rows = j.commands || [];
+  if (!rows.length) return;
+  var html = '';
+  for (var i = 0; i < rows.length; i++){
+    var r = rows[i];
+    var cls = r.status === 'выполнена' ? 'ok' : (r.status === 'ошибка' ? 'err' : 'wait');
+    var res = r.result || '';
+    html += '<div class="cmd"><div class="row1"><span class="tm">' + esc(r.time || '') + '</span>' +
+      '<b>' + esc(r.hostname || '?') + '</b><span>' + esc(r.action) + '</span>' +
+      '<span class="chip ' + cls + '">' + esc(r.status) + '</span>' +
+      '<span class="tm">' + esc(r.admin || '') + '</span></div>' +
+      (res ? '<details><summary>результат</summary><pre>' + esc(res) + '</pre></details>' : '') +
+      '</div>';
+  }
+  $('cmdList').innerHTML = html;
+}
+
+$('lgBtn').addEventListener('click', doLogin);
+$('lgPass').addEventListener('keydown', function(e){ if (e.key === 'Enter') doLogin(); });
+$('lgServer').addEventListener('keydown', function(e){ if (e.key === 'Enter') doLogin(); });
+$('logoutBtn').addEventListener('click', logout);
+$('refreshBtn').addEventListener('click', refresh);
+$('srvBtn').addEventListener('click', changeServer);
+$('pollAllBtn').addEventListener('click', function(){
+  var list = currentClients.filter(function(c){ return c.status === 'online'; });
+  if (!list.length) { toast('Нет клиентов в сети', true); return; }
+  var chain = Promise.resolve();
+  list.forEach(function(c){ chain = chain.then(function(){ return sendCmd(c.hostname, 'sysinfo', {}); }); });
+});
+
+function boot(){
+  if (!BASE) { showLogin(); return; }
+  $('lgServer').value = BASE;
+  if (mixedContentWarn()) { showLogin('Страница открыта по https:// — Safari не даст ей общаться с сервером по http://. Откройте сайт по http:// или выключите Enforce HTTPS в настройках GitHub Pages.'); return; }
+  api('/api/me').then(function(j){
+    if (j && j.ok) { ME = j.login; $('meLine').textContent = 'администратор: ' + ME + ' · ' + BASE; showPanel(); refresh(); }
+    else showLogin();
+  }).catch(function(){ /* showLogin уже вызван из api() */ });
+}
+
+boot();
+</script>
+</body>
+</html>
