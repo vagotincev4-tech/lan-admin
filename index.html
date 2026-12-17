@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <title>LAN Admin — панель администратора (сайт)</title>
+<!-- v1.2: адрес сервера находится автоматически; работает без сервера (офлайн-режим); поддержка туннелей для мобильного интернета -->
 <style>
 :root{
   --bg:#17181C; --card:#22242A; --card2:#2A2C33; --line:#33363E;
@@ -98,6 +99,13 @@ h2{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
 .toast{background:#312E81;color:#E0E7FF;border-radius:12px;padding:11px 14px;font-size:13.5px;
   box-shadow:0 6px 24px rgba(0,0,0,.4)}
 .toast.err{background:#7F1D1D;color:#FEE2E2}
+.offbanner{background:#7F1D1D;color:#FEE2E2;border-radius:12px;padding:10px 14px;font-size:13px;margin-bottom:12px;line-height:1.5}
+.srvline{color:var(--muted);font-size:13px;text-align:center;margin:2px 0 14px;line-height:1.5}
+.srvline.ok{color:#4ADE80}
+.srvline.err{color:#F87171}
+.manualLink{display:block;text-align:center;color:var(--accent);font-size:13px;margin:-6px 0 14px;cursor:pointer;text-decoration:none}
+.ghnote{background:#312E81;color:#E0E7FF;border-radius:12px;padding:11px 14px;font-size:12.5px;margin-bottom:14px;line-height:1.55;text-align:left}
+.ghnote b{color:#fff}
 </style>
 </head>
 <body>
@@ -106,16 +114,19 @@ h2{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
     <div class="logo">A</div>
   </div>
   <div class="card">
+    <div class="ghnote hidden" id="ghNote"><b>Страница открыта по https:// — локальные адреса ей не видны.</b><br>Safari запрещает https-странице обращаться к серверам локальной сети по http://. Откройте сайт по ссылке http://… (без «s»), либо добавьте адрес туннеля (https://…trycloudflare.com) — с туннелем работает и https-версия страницы.</div>
     <h1>LAN Admin</h1>
     <p>Панель администратора (сайт)</p>
-    <div class="fld"><label>Адрес сервера (компьютера с программой)</label>
+    <div class="srvline" id="srvStatus">Ищу сервер в локальной сети…</div>
+    <a href="#" id="srvManual" class="manualLink">Указать адрес сервера вручную</a>
+    <div class="fld hidden" id="srvFld"><label>Адрес сервера — IP компьютера или адрес туннеля</label>
       <input id="lgServer" autocapitalize="none" autocorrect="off" spellcheck="false"
-             inputmode="url" placeholder="http://192.168.0.10:51338"></div>
+             inputmode="url" placeholder="192.168.0.10 или https://…trycloudflare.com"></div>
     <div class="fld"><label>Логин</label><input id="lgLogin" autocapitalize="none" autocomplete="username" value="admin"></div>
     <div class="fld"><label>Пароль</label><input id="lgPass" type="password" autocomplete="current-password"></div>
     <div class="err" id="lgErr"></div>
     <button class="btn acc wide" id="lgBtn">Войти</button>
-    <div class="hint">Адрес сервера показан в окне программы<br>(строка статуса: «панель: http://…»)<br>Телефон и сервер — в одной Wi-Fi сети.</div>
+    <div class="hint">Адрес вводить не нужно — сервер найдётся сам и запомнится.<br>Если программа на ПК выключена, панель покажет последние данные.</div>
   </div>
 </div>
 
@@ -127,6 +138,8 @@ h2{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
     <button class="btn" id="refreshBtn">Обновить</button>
     <button class="btn" id="logoutBtn">Выйти</button>
   </div>
+
+  <div class="offbanner hidden" id="offBanner">Сервер недоступен — показаны последние данные (<span id="offTs"></span>). Панель сама подключится, когда программа на ПК будет запущена.</div>
 
   <div class="cards">
     <div class="sc"><b id="stOnline">—</b><span>в сети</span></div>
@@ -151,13 +164,19 @@ h2{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
 <div id="toasts"></div>
 
 <script>
-/* ===== адрес сервера и сессия ===== */
-var BASE = localStorage.getItem('la_server') || '';
+/* ===== состояние ===== */
 var TOKEN = localStorage.getItem('la_token') || '';
 var ME = null;
 var TIMER = null;
 var currentClients = [];
 var openIdx = -1;   /* какая карточка клиента раскрыта (переживает автообновление) */
+var OFFLINE = false;
+var BASE = '';      /* текущий адрес сервера — заполняется автопоиском */
+var rescanTimer = null;
+var rescanCount = 0;
+var reconnectBusy = false;
+
+var LOCAL_ADDRS = ['http://127.0.0.1:51338', 'http://localhost:51338'];
 
 function $(id){ return document.getElementById(id); }
 
@@ -169,35 +188,233 @@ function toast(msg, isErr){
   setTimeout(function(){ t.remove(); }, 4200);
 }
 
+/* ===== запомненные адреса сервера (может быть несколько: Wi-Fi + туннель) ===== */
+function loadServers(){
+  try {
+    var list = JSON.parse(localStorage.getItem('la_servers') || '[]');
+    var prim = localStorage.getItem('la_server') || '';
+    if (prim){
+      var i = list.indexOf(prim);
+      if (i > 0) list.splice(i, 1);
+      if (i !== 0) list.unshift(prim);
+    }
+    return list;
+  } catch(e){ return []; }
+}
+function rememberServer(url){
+  BASE = url;
+  try {
+    var list = loadServers().filter(function(u){ return u && u !== url; });
+    list.unshift(url);
+    localStorage.setItem('la_servers', JSON.stringify(list.slice(0, 5)));
+    localStorage.setItem('la_server', url);
+  } catch(e){}
+}
+
+/* адрес можно вшить в ссылку: .../?s=192.168.0.10:51338 */
+function paramServer(){
+  var m = (location.search || '').match(/[?&]s=([^&]+)/) || (location.hash || '').match(/[#&]s=([^&]+)/);
+  return m ? normServer(decodeURIComponent(m[1])) : '';
+}
+
+/* «192.168.0.10» → http://192.168.0.10:51338; «https://xxx.trycloudflare.com» → как есть */
 function normServer(s){
   s = (s || '').trim();
   if (!s) return '';
   if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
   s = s.replace(/\/+$/, '');
+  var ipLike = /^https?:\/\/(\d{1,3}\.){3}\d{1,3}(:\d+)?$/i.test(s) || /^https?:\/\/localhost(:\d+)?$/i.test(s);
+  if (ipLike && !/:\d+$/.test(s)) s += ':51338';
   return s;
 }
 
-/* если сайт открыли с самого сервера — адрес известен сразу:
-   пробуем /api/me; 403/200 = это сервер LAN Admin, 404 = чужой сайт (GitHub) */
-if (!BASE && location.protocol === 'http:') {
-  fetch(location.origin + '/api/me').then(function(r){
-    if (r.status === 403 || r.status === 200) {
-      BASE = location.origin;
-      localStorage.setItem('la_server', BASE);
-      boot();
-    }
-  }).catch(function(){});
+/* ===== последние полученные данные — показываются, пока сервер выключен ===== */
+function cacheSave(kind, j){
+  try {
+    var c = JSON.parse(localStorage.getItem('la_cache') || '{}');
+    c[kind] = j; c.ts = Date.now();
+    localStorage.setItem('la_cache', JSON.stringify(c));
+  } catch(e){}
+}
+function cacheGet(){
+  try { return JSON.parse(localStorage.getItem('la_cache') || 'null'); } catch(e){ return null; }
+}
+function cacheAge(){
+  var c = cacheGet();
+  if (!c || !c.ts) return '';
+  var d = new Date(c.ts);
+  function p2(x){ return (x < 10 ? '0' : '') + x; }
+  return p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
 }
 
-function mixedContentWarn(){
-  return location.protocol === 'https:' && BASE.indexOf('http://') === 0;
+function goOffline(){
+  if (OFFLINE) return;
+  OFFLINE = true;
+  if (!$('panelView').classList.contains('hidden')) {
+    $('offBanner').classList.remove('hidden');
+    $('offTs').textContent = cacheAge();
+    var c = cacheGet();
+    if (c && c.status) renderStatus(c.status);
+    if (c && c.commands) renderCommands(c.commands);
+  }
+}
+function goOnline(){
+  if (!OFFLINE) return;
+  OFFLINE = false;
+  $('offBanner').classList.add('hidden');
+  $('meLine').textContent = 'администратор' + (ME ? ': ' + ME : '') + ' · ' + BASE;
+  toast('Соединение с сервером восстановлено');
+}
+
+/* fetch с таймаутом — чтобы выключенный сервер не «подвешивал» панель */
+function fetchT(url, opts, timeout){
+  opts = opts || {};
+  var ctl = null;
+  try { ctl = new AbortController(); } catch(e){}
+  var t = null;
+  if (ctl){
+    opts.signal = ctl.signal;
+    t = setTimeout(function(){ try { ctl.abort(); } catch(e){} }, timeout || 9000);
+  }
+  return fetch(url, opts).then(function(res){
+    if (t) clearTimeout(t);
+    return res;
+  }).catch(function(e){
+    if (t) clearTimeout(t);
+    throw e;
+  });
+}
+
+/* ===== проверка адреса: это сервер LAN Admin? (GET /api/me без токена → 403) ===== */
+function probe(url, timeout){
+  timeout = timeout || 1500;
+  return new Promise(function(resolve){
+    var finished = false;
+    var ctl = null;
+    try { ctl = new AbortController(); } catch(e){}
+    var t = setTimeout(function(){
+      if (finished) return;
+      finished = true;
+      try { if (ctl) ctl.abort(); } catch(e){}
+      resolve(null);
+    }, timeout);
+    fetch(url + '/api/me', {cache: 'no-store', signal: ctl ? ctl.signal : undefined}).then(function(r){
+      if (finished) return;
+      if (r.status === 403){ finished = true; clearTimeout(t); resolve(url); return; }
+      if (r.status === 200){
+        /* 200 годится только если это json — чтобы не принять за сервер страницу роутера */
+        var ct = (r.headers.get('Content-Type') || '').toLowerCase();
+        if (ct.indexOf('json') >= 0){ finished = true; clearTimeout(t); resolve(url); return; }
+      }
+      finished = true; clearTimeout(t); resolve(null);
+    }).catch(function(){
+      if (finished) return;
+      finished = true; clearTimeout(t); resolve(null);
+    });
+  });
+}
+
+/* перебор подсети: 192.168.0.1–254:51338 … */
+function scan(subnets){
+  var cands = [];
+  subnets.forEach(function(s){
+    for (var i = 1; i <= 254; i++) cands.push('http://' + s + i + ':51338');
+  });
+  var idx = 0;
+  var BATCH = 110;
+  return new Promise(function(resolve){
+    function step(){
+      if (idx >= cands.length) { resolve(null); return; }
+      var chunk = cands.slice(idx, idx + BATCH);
+      idx += chunk.length;
+      Promise.all(chunk.map(function(u){ return probe(u, 900); })).then(function(rs){
+        for (var k = 0; k < rs.length; k++){
+          if (rs[k]) { resolve(rs[k]); return; }
+        }
+        step();
+      }).catch(function(){ step(); });
+    }
+    step();
+  });
+}
+
+/* статус поиска на экране входа */
+function setSrv(text, cls){
+  var el = $('srvStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'srvline' + (cls ? ' ' + cls : '');
+}
+
+/* ===== автопоиск сервера ===== */
+async function findServer(fullScan){
+  var ps = paramServer();
+  if (ps) rememberServer(ps);
+
+  /* 1. уже сохранённые адреса (Wi-Fi и/или туннель) */
+  var saved = loadServers();
+  if (saved.length){
+    setSrv('Проверяю сохранённые адреса…', '');
+    var rs = await Promise.all(saved.map(function(u){ return probe(u, 1800); }));
+    for (var i = 0; i < rs.length; i++){
+      if (rs[i]) { rememberServer(saved[i]); return saved[i]; }
+    }
+  }
+
+  /* 2. если сайт открыт прямо с компьютера-сервера */
+  var locals = LOCAL_ADDRS.slice();
+  if (location.protocol === 'http:' && location.hostname && location.hostname !== 'github.com' &&
+      location.hostname.indexOf('github.io') < 0 && location.origin.indexOf('http') === 0){
+    locals.unshift(location.origin);
+  }
+  var ls = await Promise.all(locals.map(function(u){ return probe(u, 1200); }));
+  for (var k = 0; k < ls.length; k++){
+    if (ls[k]) { rememberServer(locals[k]); return locals[k]; }
+  }
+
+  /* 3. скан типовых адресов Wi-Fi сети (только с http-страницы: с https локальные адреса не видны) */
+  if (fullScan && location.protocol !== 'https:'){
+    setSrv('Ищу сервер в локальной сети (192.168.0.x, 192.168.1.x)…', '');
+    var hit = await scan(['192.168.0.', '192.168.1.']);
+    if (!hit){
+      setSrv('Проверяю другие типовые адреса сети…', '');
+      hit = await scan(['192.168.2.', '192.168.8.', '192.168.31.', '192.168.50.', '192.168.88.', '10.0.0.']);
+    }
+    if (hit) { rememberServer(hit); return hit; }
+  }
+  return null;
+}
+
+/* повтор поиска, пока сервер не найдется (например, программу только включили) */
+function startRescan(){
+  if (rescanTimer) return;
+  rescanCount = 0;
+  rescanTimer = setInterval(async function(){
+    if (document.hidden) return;
+    var pv = $('panelView');
+    if (pv && !pv.classList.contains('hidden')) return;
+    rescanCount++;
+    var hit = await findServer(rescanCount % 3 === 0);
+    if (!hit) return;
+    stopRescan();
+    setSrv('Сервер найден: ' + BASE, 'ok');
+    if (!TOKEN) return;
+    try {
+      var me = await api('/api/me');
+      if (me && me.ok){ ME = me.login; enterPanel(); }
+    } catch(e){ /* 403 — форма входа уже показана */ }
+  }, 15000);
+}
+function stopRescan(){
+  if (rescanTimer){ clearInterval(rescanTimer); rescanTimer = null; }
 }
 
 function showLogin(errMsg){
   clearInterval(TIMER); TIMER = null;
   $('panelView').classList.add('hidden');
   $('loginView').classList.remove('hidden');
-  $('lgServer').value = BASE || '';
+  /* GitHub Pages отдаёт страницу только по https — объясняем */
+  $('ghNote').classList.toggle('hidden', location.protocol !== 'https:');
   if (errMsg) $('lgErr').textContent = errMsg;
 }
 
@@ -207,44 +424,71 @@ function showPanel(){
   if (!TIMER) TIMER = setInterval(function(){ if (!document.hidden) refresh(); }, 5000);
 }
 
+function enterPanel(){
+  stopRescan();
+  OFFLINE = false;
+  $('offBanner').classList.add('hidden');
+  $('meLine').textContent = 'администратор: ' + (ME || '?') + ' · ' + BASE;
+  showPanel();
+  refresh();
+}
+
+/* вход в панель без сервера — по сохранённым данным */
+function enterPanelOffline(){
+  stopRescan();
+  $('meLine').textContent = 'офлайн · ' + (BASE || 'адрес не найден');
+  showPanel();
+  goOffline();
+}
+
 function api(path, opts){
   opts = opts || {};
   opts.headers = Object.assign({'X-Auth-Token': TOKEN, 'Content-Type': 'application/json'}, opts.headers || {});
-  return fetch(BASE + path, opts).then(function(res){
+  return fetchT(BASE + path, opts, 9000).then(function(res){
     if (res.status === 403) { showLogin('Сессия истекла — войдите снова.'); throw new Error('Требуется вход'); }
     return res.json();
   });
 }
 
-function doLogin(){
-  var srv = normServer($('lgServer').value);
+/* ===== вход ===== */
+async function doLogin(){
+  var manual = $('srvFld').classList.contains('hidden') ? '' : normServer($('lgServer').value);
+  var srv = manual || BASE;
   var login = $('lgLogin').value.trim();
   var pass = $('lgPass').value;
   $('lgErr').textContent = '';
-  if (!srv) { $('lgErr').textContent = 'Введите адрес сервера, например http://192.168.0.10:51338'; return; }
-  if (!login || !pass) { $('lgErr').textContent = 'Введите логин и пароль.'; return; }
-  if (mixedContentWarn()) {
-    $('lgErr').textContent = 'Safari блокирует запросы с https-страницы на сервер http://. Откройте сайт по ссылке http:// (без «s») или в настройках репозитория GitHub Pages выключите Enforce HTTPS.';
+  if (!srv) {
+    setSrv('Ищу сервер…', '');
+    srv = await findServer(true);
+    if (srv) setSrv('Сервер найден: ' + srv, 'ok');
+  }
+  if (!srv){
+    $('lgErr').textContent = 'Сервер не найден автоматически. Нажмите «Указать адрес сервера вручную» и введите IP компьютера или адрес туннеля.';
+    return;
+  }
+  if (!login || !pass){ $('lgErr').textContent = 'Введите логин и пароль.'; return; }
+  if (location.protocol === 'https:' && srv.indexOf('http://') === 0){
+    $('lgErr').textContent = 'Эта страница открыта по https:// — Safari не даст ей общаться с сервером по http://' + srv.replace(/^https?:\/\//, '') + '. Откройте сайт по http:// (без «s») или укажите адрес туннеля https://…';
     return;
   }
   $('lgBtn').disabled = true;
-  fetch(srv + '/api/login', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({login: login, password: pass})
-  }).then(function(r){ return r.json(); }).then(function(j){
+  try {
+    var r = await fetchT(srv + '/api/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({login: login, password: pass})
+    }, 8000);
+    var j = await r.json();
     $('lgBtn').disabled = false;
-    if (!j.ok) { $('lgErr').textContent = j.error || 'Ошибка входа'; return; }
-    BASE = srv; localStorage.setItem('la_server', BASE);
+    if (!j.ok){ $('lgErr').textContent = j.error || 'Ошибка входа'; return; }
+    rememberServer(srv);
     TOKEN = j.token; localStorage.setItem('la_token', TOKEN);
     ME = j.login;
-    $('meLine').textContent = 'администратор: ' + ME + ' · ' + BASE;
-    showPanel(); refresh();
-  }).catch(function(e){
+    enterPanel();
+  } catch(e){
     $('lgBtn').disabled = false;
-    $('lgErr').textContent = 'Сервер недоступен по адресу ' + srv +
-      '. Проверьте: программа запущена, телефон и компьютер в одной Wi-Fi сети, порт 51338 не закрыт брандмауэром.';
-  });
+    $('lgErr').textContent = 'Не удалось подключиться к ' + srv + '. Проверьте: программа запущена на ПК; телефон и ПК в одной Wi-Fi сети (или адрес туннеля ещё действует); порт 51338 не закрыт брандмауэром.';
+  }
 }
 
 function logout(){
@@ -253,26 +497,76 @@ function logout(){
   showLogin();
 }
 
-function changeServer(){
-  var s = prompt('Новый адрес сервера (http://IP:51338):', BASE);
+/* кнопка «Сервер»: вручную добавить адрес (IP или туннель) */
+async function changeServer(){
+  var s = prompt('Адрес сервера:\n— IP компьютера в Wi-Fi: 192.168.0.10 (порт добавится сам)\n— адрес туннеля для мобильного интернета: https://xxxx.trycloudflare.com', BASE);
   if (!s) return;
   s = normServer(s);
-  if (!s) return;
-  BASE = s; localStorage.setItem('la_server', BASE);
-  TOKEN = ''; localStorage.removeItem('la_token');
-  showLogin('Адрес сервера изменён — войдите снова.');
+  if (!s){ toast('Адрес не распознан', true); return; }
+  toast('Проверяю ' + s + '…');
+  var hit = await probe(s, 3000);
+  if (!hit){
+    alert('По адресу ' + s + ' сервер LAN Admin не отвечает.\n\nПроверьте:\n— программа запущена на ПК;\n— адрес верный (для туннеля — скопирован целиком из чёрного окна);\n— для Wi-Fi: телефон и ПК в одной сети.\n\nАдрес НЕ сохранён.');
+    return;
+  }
+  rememberServer(hit);
+  toast('Сервер сохранён: ' + hit);
+  if (!TOKEN){ showLogin(); setSrv('Сервер найден: ' + hit, 'ok'); return; }
+  try {
+    var me = await api('/api/me');
+    if (me && me.ok){ ME = me.login; goOnline(); enterPanel(); return; }
+    TOKEN = ''; localStorage.removeItem('la_token');
+    showLogin('Адрес сервера обновлён — войдите снова.');
+  } catch(e){
+    if (e && e.message === 'Требуется вход') return;
+    TOKEN = ''; localStorage.removeItem('la_token');
+    showLogin('Адрес сервера обновлён — войдите снова.');
+  }
 }
 
 function esc(s){
   return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+/* ===== периодическое обновление + офлайн-режим ===== */
+var refreshBusy = false;
 function refresh(){
+  if (!BASE){ tryReconnect(); return; }
+  if (refreshBusy) return; /* прошлый запрос ещё не завершился (сервер молчит) */
+  refreshBusy = true;
+  var pending = 2;
+  function fin(){ if (--pending === 0) refreshBusy = false; }
   api('/api/status').then(function(j){
+    fin();
     if (!j || !j.ok) return;
+    cacheSave('status', j);
+    goOnline();
     renderStatus(j);
-  }).catch(function(){});
-  api('/api/commands').then(renderCommands).catch(function(){});
+  }).catch(function(e){
+    fin();
+    if (e && e.message === 'Требуется вход') return;
+    goOffline();
+  });
+  api('/api/commands').then(function(j){
+    fin();
+    if (!j || !j.ok) return;
+    cacheSave('commands', j);
+    renderCommands(j);
+  }).catch(function(){ fin(); /* недоступность уже обработана по статусу */ });
+}
+
+/* адрес не найден — тихо пробуем снова (панель уже открыта в офлайне) */
+async function tryReconnect(){
+  if (reconnectBusy) return;
+  reconnectBusy = true;
+  try {
+    var hit = await findServer(false);
+    if (!hit) return;
+    try {
+      var me = await api('/api/me');
+      if (me && me.ok){ ME = me.login; goOnline(); enterPanel(); }
+    } catch(e2){}
+  } finally { reconnectBusy = false; }
 }
 
 function renderStatus(j){
@@ -363,6 +657,7 @@ function actDanger(i, action, question){
 }
 
 function sendCmd(host, action, args){
+  if (OFFLINE) { toast('Сервер недоступен — команда не отправлена. Запустите программу на ПК.', true); return; }
   toast('Отправка «' + action + '» на ' + host + '...');
   return api('/api/command', {method: 'POST', body: JSON.stringify({hostname: host, action: action, args: args})})
     .then(function(j){
@@ -392,9 +687,52 @@ function renderCommands(j){
   $('cmdList').innerHTML = html;
 }
 
+/* ===== запуск ===== */
+async function boot(){
+  setSrv('Ищу сервер…', '');
+  var ps = paramServer();
+  if (ps) rememberServer(ps);
+  var haveSaved = loadServers().length > 0;
+  /* есть сохранённый адрес — быстрый старт без долгого скана подсетей */
+  var hit = await findServer(!haveSaved);
+  var c = cacheGet();
+  var hasCache = !!(c && (c.status || c.commands));
+  if (hit){
+    setSrv('Сервер найден: ' + BASE, 'ok');
+  } else if (haveSaved){
+    setSrv('Сохранённый сервер не отвечает (' + BASE + '). Запущена ли программа на ПК? Поиск продолжается автоматически.', 'err');
+    startRescan();
+  } else {
+    setSrv('Сервер не найден. Запущена ли программа на ПК? Телефон в той же Wi-Fi сети? Поиск продолжается автоматически — или укажите адрес вручную.', 'err');
+    startRescan();
+  }
+  if (!TOKEN){ showLogin(); return; }
+  if (!hit){
+    /* сервера нет — сразу открываем панель по последним сохранённым данным */
+    if (hasCache) enterPanelOffline();
+    else showLogin('Сервер недоступен. Запустите программу на ПК — панель подключится сама, как только он появится.');
+    return;
+  }
+  try {
+    var me = await api('/api/me');
+    if (me && me.ok){ ME = me.login; enterPanel(); return; }
+    showLogin();
+  } catch(e){
+    if (e && e.message === 'Требуется вход') return; /* 403 — форма уже показана */
+    if (hasCache) enterPanelOffline();
+    else showLogin('Сервер недоступен. Запустите программу на ПК — панель подключится сама, как только он появится.');
+  }
+}
+
 $('lgBtn').addEventListener('click', doLogin);
 $('lgPass').addEventListener('keydown', function(e){ if (e.key === 'Enter') doLogin(); });
 $('lgServer').addEventListener('keydown', function(e){ if (e.key === 'Enter') doLogin(); });
+$('srvManual').addEventListener('click', function(e){
+  e.preventDefault();
+  $('srvFld').classList.remove('hidden');
+  $('srvManual').classList.add('hidden');
+  $('lgServer').focus();
+});
 $('logoutBtn').addEventListener('click', logout);
 $('refreshBtn').addEventListener('click', refresh);
 $('srvBtn').addEventListener('click', changeServer);
@@ -405,16 +743,7 @@ $('pollAllBtn').addEventListener('click', function(){
   list.forEach(function(c){ chain = chain.then(function(){ return sendCmd(c.hostname, 'sysinfo', {}); }); });
 });
 
-function boot(){
-  if (!BASE) { showLogin(); return; }
-  $('lgServer').value = BASE;
-  if (mixedContentWarn()) { showLogin('Страница открыта по https:// — Safari не даст ей общаться с сервером по http://. Откройте сайт по http:// или выключите Enforce HTTPS в настройках GitHub Pages.'); return; }
-  api('/api/me').then(function(j){
-    if (j && j.ok) { ME = j.login; $('meLine').textContent = 'администратор: ' + ME + ' · ' + BASE; showPanel(); refresh(); }
-    else showLogin();
-  }).catch(function(){ /* showLogin уже вызван из api() */ });
-}
-
+BASE = loadServers()[0] || '';
 boot();
 </script>
 </body>
